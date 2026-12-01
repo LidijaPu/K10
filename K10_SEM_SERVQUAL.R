@@ -1,7 +1,7 @@
 # =====================================================================
 # Autorės: Lidija Puščiūtė, Darja Baranova
 # K10(15) – SEM: paslaugų kokybė, studentų pasitenkinimas ir lojalumas
-# Duomenys: SERVQUAL studentų apklausa (failas servqual.sav)
+# Duomenys: M. Suru (2020), Zenodo, doi:10.5281/zenodo.4277813 (failas servqual.sav)
 # =====================================================================
 
 # 1.1 Bibliotekos

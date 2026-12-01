@@ -3,7 +3,7 @@ taikomoji daugiamate analize
 
 Autorės: Lidija Puščiūtė, Darja Baranova
 
-Grupinis SEM pristatymas: universiteto paslaugų kokybė (SERVQUAL), studentų pasitenkinimas ir lojalumas (`servqual.sav`, 296 studentai, po valymo 273).
+Grupinis SEM pristatymas: universiteto paslaugų kokybė (SERVQUAL), studentų pasitenkinimas ir lojalumas. Duomenys: M. Suru (2020), Zenodo, https://doi.org/10.5281/zenodo.4277813 – Dodomos universiteto (Tanzanija) studentų apklausa (`servqual.sav`, 296 studentai, po valymo 273).
 
 Galutinis modelis: PASITIKĖJIMAS + APLINKA → PASITENKINIMAS → LOJALUMAS (χ² p = 0,490, NC = 0,99, RMSEA = 0,000).
 

@@ -15,7 +15,9 @@ knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
 
 # Duomenys
 
-**Failas:** `servqual.sav` („SERVQUAL scale questionnaire loaded with students satisfaction dataset“). Tai vieno universiteto bakalauro studentų apklausa. Anketoje minimas HESLB (Tanzanijos studentų paskolų valdyba), todėl universitetas – Tanzanijoje. Apklausta **296** studentų (162 vaikinai, 134 merginos; 149 pirmakursiai, 147 baigiamojo kurso; teisės, gamtos mokslų ir edukacinės psichologijos programos – po ~100).
+**Šaltinis:** M. Suru (2020). *Students' satisfaction with service quality in higher education institutions: the perspective of students' expectations and perceptions in Tanzania*. Zenodo, https://doi.org/10.5281/zenodo.4277813 (licencija CC BY 4.0). Naudotas failas „SERVQUAL SCALE QUESTIONNARE LOADED WITH STUDENTS' SATISFACTION DATASET.sav“, pervadintas `servqual.sav`.
+
+Tai Dodomos universiteto (Tanzanija) bakalauro studentų apklausa: pirmo ir baigiamojo kurso studentai atrinkti klasterine atranka iš skirtingų studijų programų. Apklausta **296** studentų (162 vaikinai, 134 merginos; 149 pirmakursiai, 147 baigiamojo kurso; teisės, gamtos mokslų ir edukacinės psichologijos programos – po ~100).
 
 Anketa sudaryta pagal **SERVQUAL** modelį: paslaugų kokybė vertinama 6 dimensijomis. Kiekvienas klausimas vertinamas **7 balų Likerto skale** (1 – visiškai nesutinku / visiškai nepatenkintas, 7 – visiškai sutinku / visiškai patenkintas). Skalę laikome intervaline.
 
