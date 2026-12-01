@@ -1,0 +1,245 @@
+---
+title: "K10(15) – SEM: paslaugų kokybė, studentų pasitenkinimas ir lojalumas universitetui"
+author: "Lidija Puščiūtė, Darja Baranova"
+date: "2026-12-01"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+```
+
+# Duomenys
+
+**Failas:** `servqual.sav` („SERVQUAL scale questionnaire loaded with students satisfaction dataset“). Tai vieno universiteto bakalauro studentų apklausa. Anketoje minimas HESLB (Tanzanijos studentų paskolų valdyba), todėl universitetas – Tanzanijoje. Apklausta **296** studentų (162 vaikinai, 134 merginos; 149 pirmakursiai, 147 baigiamojo kurso; teisės, gamtos mokslų ir edukacinės psichologijos programos – po ~100).
+
+Anketa sudaryta pagal **SERVQUAL** modelį: paslaugų kokybė vertinama 6 dimensijomis. Kiekvienas klausimas vertinamas **7 balų Likerto skale** (1 – visiškai nesutinku / visiškai nepatenkintas, 7 – visiškai sutinku / visiškai patenkintas). Skalę laikome intervaline.
+
+| Grupė | Kintamieji | Prasmė |
+|---|---|---|
+| PSQASS (6 kl.) | VAR0001–VAR0006 | Pasitikėjimas – ar dėstytojai ir vadovybė kelia pasitikėjimą |
+| PSQREL (5 kl.) | VAR0007–VAR00011 | Patikimumas – laikosi tvarkaraščio, terminų |
+| PSQACC (6 kl.) | VAR00012–VAR00017 | Prieinamumas – transportas, kavinė, biurai |
+| PSQRES (5 kl.) | VAR00018–VAR00022 | Reagavimas – administracijos greitis |
+| PSQEMP (6 kl.) | VAR00023–VAR00028 | Individualus dėmesys studentui |
+| PSQTAN (8 kl.) | VAR00029–VAR00036 | Materialinė aplinka – kompiuteriai, e. knygos, auditorijos |
+| Pasitenkinimas (5 kl.) | Education_Received, University, Scholarshp, Location, Recommendation | Pasitenkinimas universitetu ir noras jį rekomenduoti |
+
+Naudojame tik **suvokiamos kokybės** (PSQ) klausimus. Lūkesčių (ESQ) ir patenkinimo atskiromis paslaugomis (SSQ) blokų nenaudojame.
+
+## Bibliotekos
+
+```{r}
+library(haven)    # .sav failo nuskaitymui
+library(psych)    # describe(), mardia() – normalumas, alpha() – Cronbacho alfa
+library(lavaan)   # sem() – struktūrinių lygčių modelis (rekomenduojamas paskaitoje)
+library(semPlot)  # semPaths() – modelio grafikas
+```
+
+## Nuskaitymas ir valymas
+
+```{r}
+duom <- as.data.frame(read_sav("servqual.sav"))
+nrow(duom)
+
+psq <- grep("PSQ", names(duom), value = TRUE)    # suvokiamos kokybės klausimai (36)
+sat <- c("Education_Received", "University", "Scholarshp", "Location", "Recommendation")
+
+# reikšmės ne iš 1–7 (11, 22, ..., 77) – įvedimo klaidos, keičiame į NA
+for (v in c(psq, sat)) duom[[v]][!(duom[[v]] %in% 1:7)] <- NA
+sum(!complete.cases(duom[, c(psq, sat)]))         # kiek eilučių su klaidomis / praleistomis
+
+d <- na.omit(duom[, c(psq, sat)])
+d <- as.data.frame(lapply(d, as.numeric))         # nuimamos SPSS etiketės
+nrow(d)
+```
+
+Kai kuriuose klausimuose buvo reikšmės 11, 22, 33, 44, 55, 66, 77. Skalė yra 1–7, todėl tai įvedimo klaidos (skaičius įvestas du kartus). Pašalinus 23 tokias eilutes, analizei lieka **273** studentai. Paskaitoje nurodyta, kad geru atveju reikia 150–500 stebinių, todėl imties pakanka.
+
+## Patikimumas (Cronbacho α)
+
+```{r}
+dims <- c(ASS = "Pasitikėjimas", REL = "Patikimumas", ACC = "Prieinamumas",
+          RES = "Reagavimas", EMP = "Individualus dėmesys", TAN = "Materialinė aplinka")
+for (g in names(dims))
+  cat(dims[g], ": alfa =", round(psych::alpha(d[, grep(paste0(g, "$"), psq)])$total$raw_alpha, 3), "\n")
+cat("Pasitenkinimas: alfa =", round(psych::alpha(d[, sat[1:3]])$total$raw_alpha, 3), "\n")
+cat("Lojalumas: alfa =", round(psych::alpha(d[, sat[4:5]])$total$raw_alpha, 3), "\n")
+```
+
+Visų klausimų grupių Cronbacho α yra nuo 0,81 iki 0,89, todėl skalės patikimos: kiekvienos grupės klausimai matuoja tą patį dalyką.
+
+## Dimensijų koreliacijos
+
+```{r}
+vid <- sapply(names(dims), function(g) rowMeans(d[, grep(paste0(g, "$"), psq)]))
+round(cor(vid), 2)
+```
+
+Visos 6 dimensijos tarpusavyje koreliuoja vidutiniškai stipriai (r nuo 0,44 iki 0,66). Paskaitoje nurodyta, kad SEM duomenyse neturi būti multikolinearumo problemos. Todėl visas 6 dimensijas kaip atskiras priežastis į vieną modelį dėti rizikinga (žr. 3 skyrių).
+
+# Normalumas
+
+Modelyje naudojami 11 kintamųjų (po 3 klausimus pasitikėjimui ir materialinei aplinkai, 3 pasitenkinimui, 2 lojalumui).
+
+```{r}
+mod <- c("VAR0003PSQASS", "VAR0005PSQASS", "VAR0002PSQASS",
+         "VAR00030PSQTAN", "VAR00035PSQTAN", "VAR00032PSQTAN",
+         "Education_Received", "University", "Scholarshp", "Location", "Recommendation")
+round(describe(d[, mod])[, c("mean", "sd", "skew", "kurtosis")], 2)
+mardia(d[, mod], plot = FALSE)
+```
+
+Pavienių kintamųjų asimetrija yra nuo −0,90 iki 0,10, ekscesas nuo −1,39 iki 0,14. Tai nedideli nuokrypiai nuo normaliojo skirstinio (normaliajam abu lygūs 0). Mardia testas daugiamatį normalumą atmeta: asimetrijos ir eksceso p < 0,001. Tai būdinga Likerto skalės duomenims (tik 7 galimos reikšmės). Paskaitoje sakoma, kad idealiu atveju kintamieji normalūs, bet tyrėjai į tai dažnai nekreipia dėmesio. Todėl normalumo prielaidą laikome tenkinama tik apytiksliai ir naudojame įprastą didžiausio tikėtinumo (ML) metodą.
+
+# Pradinis modelis: 6 dimensijos → pasitenkinimas
+
+Pirmiausia sudarėme modelį pagal SERVQUAL schemą: visos 6 kokybės dimensijos (su visais klausimais) veikia bendrą pasitenkinimą (5 klausimai).
+
+```{r}
+m0 <- paste0(
+  paste(sapply(names(dims), function(g)
+    paste0(g, " =~ ", paste(grep(paste0(g, "$"), psq, value = TRUE), collapse = " + "))),
+    collapse = "\n"),
+  "\nSAT =~ ", paste(sat, collapse = " + "),
+  "\nSAT ~ ASS + REL + ACC + RES + EMP + TAN")
+fit0 <- sem(m0, data = d)
+round(fitMeasures(fit0, c("chisq", "df", "pvalue", "rmsea", "cfi")), 3)
+ss0 <- standardizedSolution(fit0)
+ss0[ss0$op == "~", c("lhs", "rhs", "est.std", "pvalue")]
+```
+
+Formaliai modelis tinka: RMSEA = 0,066 < 0,10, NC = 1651,67 / 758 = 2,18 < 3. Tačiau **nė vienas** iš 6 kelių į pasitenkinimą nėra statistiškai reikšmingas (p nuo 0,079 iki 0,755). Reagavimo koeficientas net neigiamas (−0,04), o tai nelogiška. Priežastis – multikolinearumas: kokybės dimensijos stipriai koreliuoja tarpusavyje, todėl modelis negali atskirti kiekvienos jų poveikio. Be to, grafike būtų 41 stebimas kintamasis. Todėl modelį **respecifikavome**.
+
+# Galutinis modelis
+
+## Modelio idėja
+
+Respecifikuodami laikėmės paskaitos taisyklių: tyrėjas „nebando sukišti į modelį kuo daugiau priklausomybių“, faktorių geriau aiškina 3 ar 4 kintamieji.
+
+- Iš 6 dimensijų paėmėme **dvi skirtingos prigimties**: **pasitikėjimą** (žmonių elgesys) ir **materialinę aplinką** (daiktai).
+- Kiekvienai paėmėme po **3 klausimus** su didžiausiais pradinio modelio svoriais.
+- Pasitenkinimo klausimus skaidėme į dvi dalis: Location ir Recommendation koreliuoja 0,74 ir abu klausia, ar studentas vėl rinktųsi universitetą ir ar rekomenduotų jį kitiems. Šią dalį vadiname **lojalumu**.
+
+**Hipotezė:** pasitikėjimas ir materialinė aplinka didina pasitenkinimą universitetu, o pasitenkinimas didina lojalumą (norą rekomenduoti ir vėl rinktis).
+
+| Latentinis kintamasis | Klausimai |
+|---|---|
+| PASITIKĖJIMAS | VAR0003PSQASS – dėstytojai nori spręsti mano problemas; VAR0005PSQASS – dėstytojai atsižvelgia į mano akademinius poreikius; VAR0002PSQASS – dėstytojai laikosi pažadėtų terminų |
+| APLINKA | VAR00030PSQTAN – e. bibliotekoje yra nemokamų e. knygų; VAR00035PSQTAN – erdvios auditorijos; VAR00032PSQTAN – dėstytojai dažnai naudoja projektorius |
+| PASITENKINIMAS | Education_Received – gautu išsilavinimu; University – universitetu, palyginti su kitais; Scholarshp – pasiūlymu tęsti studijas magistrantūroje |
+| LOJALUMAS | Location – rinkčiausi šį universitetą vėl; Recommendation – rekomenduočiau draugams ir kolegoms |
+
+## Modelio lygtys
+
+Matavimo modelis (kiekvienas klausimas = svoris × latentinis kintamasis + paklaida):
+
+- VAR0003PSQASS = 1·PASITIKĖJIMAS + e1, VAR0005PSQASS = λ2·PASITIKĖJIMAS + e2, VAR0002PSQASS = λ3·PASITIKĖJIMAS + e3
+- VAR00030PSQTAN = 1·APLINKA + e4, VAR00035PSQTAN = λ5·APLINKA + e5, VAR00032PSQTAN = λ6·APLINKA + e6
+- Education_Received = 1·PASITENKINIMAS + e7, University = λ8·PASITENKINIMAS + e8, Scholarshp = λ9·PASITENKINIMAS + e9
+- Location = 1·LOJALUMAS + e10, Recommendation = λ11·LOJALUMAS + e11
+
+Struktūrinis modelis:
+
+- PASITENKINIMAS = γ1·PASITIKĖJIMAS + γ2·APLINKA + ζ1
+- LOJALUMAS = β1·PASITENKINIMAS + ζ2
+- PASITIKĖJIMAS ir APLINKA koreliuoja (egzogeniniai latentiniai).
+
+Pirmojo kiekvieno latentinio kintamojo klausimo svoris fiksuojamas lygus 1 (kaip paskaitoje), kad latentinis kintamasis turėtų skalę.
+
+```{r}
+modelis <- '
+  # matavimo modelis
+  PASITIKEJIMAS  =~ VAR0003PSQASS + VAR0005PSQASS + VAR0002PSQASS
+  APLINKA        =~ VAR00030PSQTAN + VAR00035PSQTAN + VAR00032PSQTAN
+  PASITENKINIMAS =~ Education_Received + University + Scholarshp
+  LOJALUMAS      =~ Location + Recommendation
+  # struktūrinis modelis
+  PASITENKINIMAS ~ g1*PASITIKEJIMAS + g2*APLINKA
+  LOJALUMAS      ~ b1*PASITENKINIMAS
+  # netiesioginis poveikis lojalumui = kelių koeficientų sandauga
+  netiesiog_pasitikejimas := g1*b1
+  netiesiog_aplinka       := g2*b1
+'
+fit <- sem(modelis, data = d)
+summary(fit, standardized = TRUE, rsquare = TRUE)
+```
+
+## Modelio tinkamumas
+
+```{r}
+fm <- fitMeasures(fit, c("chisq", "df", "pvalue", "rmsea", "rmsea.ci.lower", "rmsea.ci.upper", "cfi", "tli"))
+round(fm, 3)
+cat("NC = chi^2/df =", round(fm["chisq"] / fm["df"], 2), "\n")
+```
+
+- **χ²** = 39,56, df = 40, **p = 0,490 ≥ 0,05**. H0 (modelis atitinka duomenis) neatmetama, todėl modelis tinka.
+- **NC** = 39,56 / 40 = **0,99 < 3**.
+- **RMSEA = 0,000 < 0,10** (90 % intervalas [0; 0,041]).
+- Papildomai CFI = TLI = 1,000.
+
+Visi skaidrėse nurodyti kriterijai tenkinami, net ir griežtesnis χ² p ≥ 0,05.
+
+## Parametrų įverčiai
+
+Iš `summary` išvesties (stulpeliai **Estimate** – nestandartizuoti, **Std.all** – standartizuoti, **P(>|z|)** – reikšmingumas):
+
+**Matavimo modelis („Latent Variables“).** Visi faktorių svoriai statistiškai reikšmingi (p < 0,001). Standartizuoti svoriai yra nuo 0,62 (VAR00035PSQTAN, erdvios auditorijos) iki 0,89 (Location), todėl kiekvieną latentinį kintamąjį jo klausimai atspindi gerai. Kiekvienas latentinis kintamasis turi bent 2 klausimus.
+
+**Struktūrinis modelis („Regressions“):**
+
+- PASITIKĖJIMAS → PASITENKINIMAS: nestandartizuotas 0,363, standartizuotas **0,287**, p = 0,006. Kuo labiau studentas pasitiki dėstytojais, tuo labiau jis patenkintas universitetu.
+- APLINKA → PASITENKINIMAS: 0,362, standartizuotas **0,287**, p = 0,009. Geresnė materialinė aplinka didina pasitenkinimą. Abiejų dimensijų poveikis vienodo stiprumo.
+- PASITENKINIMAS → LOJALUMAS: 0,736, standartizuotas **0,774**, p < 0,001. Tai stipriausias ryšys modelyje: patenkinti studentai daug labiau linkę universitetą rekomenduoti ir vėl rinktis.
+
+**Kovariacija („Covariances“).** PASITIKĖJIMAS ir APLINKA: kovariacija 1,350, koreliacija **0,676**, p < 0,001. Studentai, kurie gerai vertina dėstytojus, gerai vertina ir materialinę aplinką.
+
+**Dispersijos („Variances“).** Visos dispersijos teigiamos ir reikšmingos (p < 0,001). Liekamoji PASITENKINIMAS dispersija (Std.all) = 0,724, todėl modelis paaiškina R² = 0,276 (27,6 %) pasitenkinimo dispersijos. LOJALUMAS liekamoji dispersija = 0,401, R² = 0,599 (59,9 %).
+
+**Netiesioginis poveikis („Defined Parameters“).** Paskaitoje nurodyta, kad netiesioginis poveikis yra kelių koeficientų sandauga. Pasitikėjimo poveikis lojalumui: 0,287 · 0,774 = **0,222** (p = 0,007). Materialinės aplinkos poveikis lojalumui taip pat **0,222** (p = 0,010). Tiesioginio kelio nuo kokybės dimensijų į lojalumą modelyje nėra: jos veikia lojalumą tik per pasitenkinimą.
+
+Visi 26 modelio parametrai statistiškai reikšmingi, o visi keliai teigiami, todėl logiški.
+
+## Lygtys su įverčiais
+
+Standartizuotos struktūrinės lygtys:
+
+- PASITENKINIMAS = 0,287·PASITIKĖJIMAS + 0,287·APLINKA + ζ1 (R² = 0,276)
+- LOJALUMAS = 0,774·PASITENKINIMAS + ζ2 (R² = 0,599)
+
+Nestandartizuotos:
+
+- PASITENKINIMAS = 0,363·PASITIKĖJIMAS + 0,362·APLINKA + ζ1
+- LOJALUMAS = 0,736·PASITENKINIMAS + ζ2
+
+## Modelio grafikai
+
+```{r, fig.width = 9, fig.height = 6}
+# standartizuoti įverčiai
+semPaths(fit, what = "std", whatLabels = "std", layout = "tree2", rotation = 2,
+         edge.label.cex = 0.9, sizeMan = 6, sizeLat = 9, nCharNodes = 0,
+         residuals = TRUE, intercepts = FALSE, edge.color = "black",
+         title = FALSE, mar = c(3, 3, 3, 3))
+```
+
+```{r, fig.width = 9, fig.height = 6}
+# nestandartizuoti įverčiai
+semPaths(fit, what = "est", whatLabels = "est", layout = "tree2", rotation = 2,
+         edge.label.cex = 0.9, sizeMan = 6, sizeLat = 9, nCharNodes = 0,
+         residuals = TRUE, intercepts = FALSE, edge.color = "black",
+         title = FALSE, mar = c(3, 3, 3, 3))
+```
+
+Grafike stačiakampiai – klausimai (stebimi kintamieji), ovalai – latentiniai kintamieji. Vienkrypčiai lankai – kelių koeficientai, dvikryptis lankas tarp PASITIKĖJIMAS ir APLINKA – jų koreliacija.
+
+# Išvados
+
+1. Duomenys (273 studentai, 7 balų skalė) patikimi: Cronbacho α nuo 0,81 iki 0,89. Daugiamatis normalumas netenkinamas (Mardia p < 0,001), bet pavienių kintamųjų asimetrija ir ekscesas nedideli (|reikšmė| < 1,4).
+2. Pradinis modelis su visomis 6 SERVQUAL dimensijomis formaliai tiko (RMSEA = 0,066, NC = 2,18). Tačiau dėl multikolinearumo nė vienas kelias į pasitenkinimą nebuvo reikšmingas, todėl modelis respecifikuotas.
+3. Galutinis modelis puikiai atitinka duomenis: χ² p = 0,490, NC = 0,99, RMSEA = 0,000. Visi parametrai statistiškai reikšmingi ir logiški.
+4. Pasitikėjimas dėstytojais ir materialinė aplinka vienodai didina pasitenkinimą universitetu (abu 0,287), o pasitenkinimas stipriai didina lojalumą (0,774). Kokybė lojalumą veikia per pasitenkinimą (netiesioginis poveikis 0,222).
+5. Universitetui, norinčiam, kad studentai jį rekomenduotų, verta gerinti ir dėstytojų santykį su studentais, ir materialinę bazę.
